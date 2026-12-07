@@ -5,7 +5,7 @@ classdef yaml_tests < matlab.unittest.TestCase
     %
     % The reference values in yaml_fixtures/reference_values.mat and the files in
     % yaml_fixtures/write were generated with the old (SnakeYAML based) code, so these
-    % tests check that the behaviour has not changed.
+    % tests check that the behaviour has not changed when the code was replaced.
 
 
     properties (TestParameter)
@@ -103,6 +103,34 @@ classdef yaml_tests < matlab.unittest.TestCase
                     didError = true;
                 end
                 obj.verifyTrue(didError, sprintf('No error for "%s"',bad{ii}))
+            end
+        end
+
+
+
+        function dates_are_read_as_strings(obj)
+            % The old code threw an error here
+            result = obj.readString('a: 2020-01-02');
+            obj.verifyEqual(result.a, '2020-01-02')
+        end
+
+
+        function unsupported_features_are_errors(obj)
+            bad = {'a: &x 1', 'a: *x', 'a: !!str 1'};
+            for ii=1:length(bad)
+                obj.verifyError(@() obj.readString(bad{ii}), 'BakingTray:yaml:parse')
+            end
+        end
+
+
+        function awkward_strings_survive_a_round_trip(obj)
+            in = {'a: b', 'x #y', '''quoted''', '"d"', '{', '- z', 'true', '1.5', ' pad ', ...
+                    'C:\data\', sprintf('two\nlines'), sprintf('tab\there'), char([181,109])};
+            for ii=1:length(in)
+                fname = obj.tempFile;
+                data = struct('a',in{ii}, 'b',{{in{ii},1}});
+                BakingTray.yaml.WriteYaml(fname,data);
+                obj.verifyEqual(BakingTray.yaml.ReadYaml(fname), data)
             end
         end
 
