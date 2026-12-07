@@ -1,0 +1,8 @@
+a:
+  b: {c: 1.0}
+  d: e
+emptyStruct: {}
+listOfStructs:
+- {x: 1.0, y: 2.0}
+- x: 3.0
+  y: {z: 4.0}

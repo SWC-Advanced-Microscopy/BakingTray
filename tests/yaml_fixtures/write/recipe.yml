@@ -1,0 +1,9 @@
+sample:
+  ID: []
+  objectiveName: nikon 16x
+mosaic:
+  numSections: 250.0
+  sliceThickness: 0.04
+  sampleSize: {X: 17.98, Y: 13.11}
+  scanmode: tile
+  tilesToRemove: -1.0

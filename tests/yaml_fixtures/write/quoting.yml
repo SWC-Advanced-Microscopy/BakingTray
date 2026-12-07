@@ -1,0 +1,7 @@
+inList: ['12', 'true', 'null', '@x', 'a: b', '#h', '- y', 'x y ', ' z', '[a]', 'D:\',
+  y, 'no', '2020/02/21 10:21:31', it's, 'a,b', '{', '~', '1:30', '.5', '0x1A']
+user: '@slicer'
+path: D:\
+time: 2020/02/21 10:21:31
+mode: 'tiled: manual ROI'
+version: ScanImage v5.6.0 on MATLAB 9.3.0.713579 (R2017b)

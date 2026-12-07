@@ -1,0 +1,14 @@
+str: abc
+emptyStr: []
+emptyNum: []
+one: 1.0
+small: 0.05
+big: 1.0E8
+tiny: 1.0E-5
+negative: -12.5
+precise: 18.6548150176
+notANumber: .NaN
+negInf: -.inf
+integer: 3
+'yes': true
+'no': false
