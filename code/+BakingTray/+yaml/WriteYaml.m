@@ -21,6 +21,7 @@ function result = WriteYaml(filename,data)
     %  BakingTray.yaml.ReadYaml
 
 
+    % Describe the data as a tree then turn the tree into lines of text
     node = toNode(data);
 
     if strcmp(node.type,'scalar')
@@ -31,12 +32,14 @@ function result = WriteYaml(filename,data)
         outputLines = blockLines(node,0);
     end
 
+    % Use the line endings of this operating system
     output = [strjoin(outputLines,newline), newline];
     if ispc
         output = strrep(output,newline,sprintf('\r\n'));
     end
 
 
+    % Either return the string or write it to disk
     result = [];
     if isempty(filename)
         result = output;
@@ -54,12 +57,26 @@ end %WriteYaml
 
 
 
-% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-% Convert the data into a tree of nodes. Each node is a scalar, a sequence, or a mapping.
+%% LOCAL FUNCTIONS FOLLOW
+% Convert the data into a tree of nodes
 
 function node = toNode(data)
+    % Convert a MATLAB variable into a tree of nodes
+    %
+    % function node = toNode(data)
+    %
+    % Purpose
+    % Before writing any text we describe the data as a tree. Each node is a scalar, a
+    % sequence, or a mapping. Works recursively.
+    %
+    % Inputs
+    % data - the variable to convert
+    %
+    % Outputs
+    % node - structure with fields: type, value (scalars), keys (mappings), and items
+
     node = struct('type','seq', 'value',[], 'keys',[], 'items',[]);
-    node.items = {};
+    node.items = {}; % By default we have an empty sequence
 
     if isa(data,'string') && isscalar(data)
         data = char(data);
@@ -69,6 +86,7 @@ function node = toNode(data)
         error('BakingTray:yaml:write','Cannot handle type: %s',class(data))
     end
 
+    % Decide what sort of node this is
     if isstruct(data) && isscalar(data)
         node.type = 'map';
         node.keys = fieldnames(data);
@@ -96,43 +114,62 @@ function node = toNode(data)
             node.items{ii} = rowNode(thisRow);
         end
     end
-end %toNode
+end % toNode
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function node = rowNode(thisRow)
-    % A row of a matrix is always a sequence, even if it has only one element
+    % Convert one row of a matrix into a sequence node
+    %
+    % A row is always a sequence, even if it has only one element.
+
     node = struct('type','seq', 'value',[], 'keys',[], 'items',[]);
     node.items = cell(1,length(thisRow));
     for ii=1:length(thisRow)
         node.items{ii} = toNode(element(thisRow,ii));
     end
-end
+end % rowNode
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function out = element(data,index)
+    % Return one element of either a cell array or an ordinary array
+
     if iscell(data)
         out = data{index};
     else
         out = data(index);
     end
-end
+end % element
 
 
 
-% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-% Convert the tree of nodes to text
+%% Convert the tree of nodes to text
 
 function tf = isFlow(node)
-    % Collections that contain only scalars are written on one line
+    % Can this collection be written on one line? True if it contains only scalars.
+
     tf = all(cellfun(@(x) strcmp(x.type,'scalar'), node.items));
-end
+end % isFlow
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function out = blockLines(node,indent)
-    % Return a cell array of lines for a block mapping or block sequence
+    % Make the text for a collection that has one item per line
+    %
+    % function out = blockLines(node,indent)
+    %
+    % Inputs
+    % node - a mapping or sequence node
+    % indent - number of spaces before each line
+    %
+    % Outputs
+    % out - cell array of character arrays: one per line
+
     out = {};
     pad = repmat(' ',1,indent);
 
+    % Loop through the items, adding one or more lines for each
     for ii=1:length(node.items)
         child = node.items{ii};
 
@@ -166,11 +203,26 @@ function out = blockLines(node,indent)
             end
         end
     end %for
-end %blockLines
+end % blockLines
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function out = flowText(node,startColumn,indent)
-    % Return [a, b] or {a: 1, b: 2}, wrapping lines that grow beyond 80 characters
+    % Make the text for a collection written as [a, b] or {a: 1, b: 2}
+    %
+    % function out = flowText(node,startColumn,indent)
+    %
+    % Purpose
+    % We wrap lines that grow beyond 80 characters.
+    %
+    % Inputs
+    % node - a mapping or sequence node containing only scalars
+    % startColumn - the column at which the opening bracket will be placed
+    % indent - number of spaces before any wrapped lines
+    %
+    % Outputs
+    % out - character array
+
     maxWidth = 80;
     isMapping = strcmp(node.type,'map');
 
@@ -181,7 +233,7 @@ function out = flowText(node,startColumn,indent)
         out = '[';
         closer = ']';
     end
-    thisColumn = startColumn+1;
+    thisColumn = startColumn+1; % Keep track of how long the line has become
 
     for ii=1:length(node.items)
         item = scalarText(node.items{ii},true);
@@ -207,10 +259,13 @@ function out = flowText(node,startColumn,indent)
     end %for
 
     out(end+1) = closer;
-end %flowText
+end % flowText
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function out = scalarText(node,inFlow)
+    % Convert a scalar node into text
+
     value = node.value;
 
     if ischar(value)
@@ -226,12 +281,25 @@ function out = scalarText(node,inFlow)
     else
         out = numberText(double(value));
     end
-end %scalarText
+end % scalarText
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function out = numberText(x)
-    % Format a double with the fewest digits that read back as the same value.
-    % Whole numbers keep a ".0" and very large or small numbers use an exponent.
+    % Convert a double into text
+    %
+    % function out = numberText(x)
+    %
+    % Purpose
+    % We use the fewest digits that read back as the same value. Whole numbers keep a
+    % ".0" and very large or small numbers use an exponent, as the old writer did.
+    %
+    % Inputs
+    % x - scalar double
+    %
+    % Outputs
+    % out - character array
+
     if isnan(x)
         out = '.NaN';
         return
@@ -246,6 +314,7 @@ function out = numberText(x)
         return
     end
 
+    % Increase the number of digits until we get back exactly the same number
     for nDigits=1:17
         str = sprintf('%.*e',nDigits-1,x);
         if str2double(str)==x
@@ -253,6 +322,7 @@ function out = numberText(x)
         end
     end
 
+    % Split into mantissa and exponent so we can choose how to display it
     parts = strsplit(str,'e');
     mantissa = regexprep(parts{1},'(\.\d*?)0+$','$1');
     mantissa = regexprep(mantissa,'\.$','');
@@ -267,11 +337,25 @@ function out = numberText(x)
         end
         out = sprintf('%sE%d',mantissa,exponent);
     end
-end %numberText
+end % numberText
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function out = stringText(str,inFlow)
-    % Quote a string only if it would not otherwise be read back as the same string
+    % Convert a string into text, quoting it only if necessary
+    %
+    % function out = stringText(str,inFlow)
+    %
+    % Purpose
+    % A string needs quotes if it would not otherwise be read back as the same string.
+    % e.g. '12' would be read as a number.
+    %
+    % Inputs
+    % str - character array
+    % inFlow - true if the string will be placed inside [] or {}
+    %
+    % Outputs
+    % out - character array
 
     if any(str<32 | str==127)
         % Control characters need a double quoted string with escapes
@@ -287,6 +371,7 @@ function out = stringText(str,inFlow)
         return
     end
 
+    % YAML would treat something like 2020-01-02 as a date
     isDate = ~isempty(regexp(str,'^\d{4}-\d\d?-\d\d?($|[Tt \t])','once'));
 
     needsQuotes = isempty(str) || ...
@@ -303,4 +388,4 @@ function out = stringText(str,inFlow)
     else
         out = str;
     end
-end %stringText
+end % stringText

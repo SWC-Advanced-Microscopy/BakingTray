@@ -15,6 +15,8 @@ function out = resolveScalar(str)
     %       converted: they are returned as strings.
 
 
+    % Work through the possible types. The order matters: e.g. "012" is octal, so we
+    % must check for that before checking for ordinary numbers.
     if isempty(str) || any(strcmp(str,{'~','null','Null','NULL'}))
         out = [];
     elseif any(strcmp(str,{'true','True','TRUE','yes','Yes','YES','on','On','ON'}))
@@ -41,25 +43,34 @@ function out = resolveScalar(str)
     elseif isMatch('[-+]?([0-9][0-9_]*(\.[0-9_]*)?|\.[0-9_]+)([eE][-+]?[0-9]+)?')
         out = str2double(strrep(str,'_',''));
     else
-        out = str;
+        out = str; % It is just a string
     end
 
 
+    %% LOCAL FUNCTIONS FOLLOW
     function tf = isMatch(expression)
-        tf = ~isempty(regexp(str,['^(',expression,')$'],'once'));
-    end
+        % Does the whole string match this regular expression?
 
+        tf = ~isempty(regexp(str,['^(',expression,')$'],'once'));
+    end % isMatch
+
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function s = signOfStr
+        % Return -1 if the string starts with a minus sign and 1 otherwise
+
         s = 1;
         if str(1)=='-'
             s = -1;
         end
-    end
+    end % signOfStr
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function n = fromBase(base,prefix)
+        % Convert a binary, octal, or hexadecimal string to a number
+
         digits = regexprep(str,['^[-+]?',prefix,'|_'],'');
         digits = strrep(digits,'_','');
         n = signOfStr * base2dec(digits,base);
-    end
+    end % fromBase
 
 end

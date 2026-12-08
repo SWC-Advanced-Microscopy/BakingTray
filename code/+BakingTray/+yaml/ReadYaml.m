@@ -24,6 +24,7 @@ function result = ReadYaml(filename)
     %  BakingTray.yaml.WriteYaml
 
 
+    % Read the whole file as UTF-8
     fid = fopen(filename,'r','n','UTF-8');
     if fid<0
         warning('MATLAB:MATYAML:FileNotFound','No such file to read: %s',filename)
@@ -44,16 +45,27 @@ end %ReadYaml
 
 
 
-% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-% Parser
+%% LOCAL FUNCTIONS FOLLOW
 
 function result = parseDocument(txt)
-    % Parse the text of a YAML file. Sequences are returned as 1xN cell arrays and
-    % mappings as structures. The nested functions share the text and the current
-    % position within it (pos).
+    % Parse the text of a YAML file
+    %
+    % function result = parseDocument(txt)
+    %
+    % Purpose
+    % Steps through the text one value at a time. The nested functions below share the
+    % text (txt) and our current position within it (pos), so most of them take no input
+    % arguments: they read from pos and leave pos just after whatever they consumed.
+    %
+    % Inputs
+    % txt - the whole file as a character array with "\n" line endings
+    %
+    % Outputs
+    % result - the file contents. Sequences are 1xN cell arrays and mappings are
+    %          structures. These are tidied up later by tidyValue.
 
     nChars = length(txt);
-    pos = 1;
+    pos = 1; % Our current position in txt
 
     % The index of the first character of the line on which each character sits
     lineStart = ones(1,nChars+1);
@@ -62,6 +74,7 @@ function result = parseDocument(txt)
     lineStart = cummax(lineStart);
 
 
+    % The document may optionally start with "---"
     skipBlank
     if isMarker('---')
         pos = pos+3;
@@ -69,6 +82,7 @@ function result = parseDocument(txt)
 
     result = parseBlock(-1);
 
+    % There should be nothing left, other than perhaps an end marker
     skipBlank
     if isMarker('...')
         pos = pos+3;
@@ -81,15 +95,29 @@ function result = parseDocument(txt)
 
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function value = parseBlock(parentIndent)
-        % Parse the value that starts at the next non-blank character, which must be
-        % indented further than parentIndent. Otherwise the value is empty.
+        % Parse whatever value starts at the next non-blank character
+        %
+        % function value = parseBlock(parentIndent)
+        %
+        % Purpose
+        % Work out if we have a block sequence, a block mapping, or something else, and hand
+        % over to the appropriate function.
+        %
+        % Inputs
+        % parentIndent - the value must be indented further than this or we treat it as empty
+        %
+        % Outputs
+        % value - the parsed value. [] if there is nothing here.
+
         skipBlank
         if atEnd || column<=parentIndent
             value = [];
             return
         end
 
+        % YAML does not allow tabs for indentation
         if any(txt(lineStart(pos):pos-1)==char(9)) && all(isspace(txt(lineStart(pos):pos-1)))
             parseError('Tabs can not be used for indentation')
         end
@@ -101,13 +129,24 @@ function result = parseDocument(txt)
         else
             value = parseInline(parentIndent);
         end
-    end %parseBlock
+    end % parseBlock
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function value = parseBlockSequence(indent)
+        % Parse a sequence that has one "- item" per line
+        %
+        % function value = parseBlockSequence(indent)
+        %
+        % Inputs
+        % indent - the column in which the dashes sit
+        %
+        % Outputs
+        % value - 1xN cell array
+
         value = cell(1,0);
         while ~atEnd && column==indent && isDash
-            pos = pos+1;
+            pos = pos+1; %Step over the dash
             value{end+1} = parseBlock(indent);
             skipBlank
         end
@@ -115,10 +154,21 @@ function result = parseDocument(txt)
         if ~atEnd && column>indent
             parseError('Bad indentation')
         end
-    end %parseBlockSequence
+    end % parseBlockSequence
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function value = parseBlockMapping(indent)
+        % Parse a mapping that has one "key: value" per line
+        %
+        % function value = parseBlockMapping(indent)
+        %
+        % Inputs
+        % indent - the column in which the keys start
+        %
+        % Outputs
+        % value - structure with one field per key
+
         value = struct();
         while ~atEnd && column==indent && ~isDash
             [key,keyLength] = matchKey;
@@ -131,13 +181,14 @@ function result = parseDocument(txt)
             if charAt(pos)==newline || charAt(pos)=='#'
                 % The value is on the following lines
                 skipBlank
+                % A sequence is allowed to sit at the same indentation as its key
                 if ~atEnd && column==indent && isDash
                     thisValue = parseBlockSequence(indent);
                 else
                     thisValue = parseBlock(indent);
                 end
             else
-                thisValue = parseInline(indent);
+                thisValue = parseInline(indent); % The value is on the same line as the key
             end
 
             value.(fieldName(key)) = thisValue;
@@ -147,15 +198,25 @@ function result = parseDocument(txt)
         if ~atEnd && column>indent
             parseError('Bad indentation')
         end
-    end %parseBlockMapping
+    end % parseBlockMapping
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function value = parseInline(parentIndent)
         % Parse a value that is not a block mapping or a block sequence
+        %
+        % function value = parseInline(parentIndent)
+        %
+        % Inputs
+        % parentIndent - strings that run over multiple lines must be indented further than this
+        %
+        % Outputs
+        % value - the parsed value
+
         switch txt(pos)
             case {'|','>'}
                 value = parseBlockString(parentIndent);
-                return
+                return % The block string has already consumed its line endings
             case {'[','{'}
                 value = parseFlowCollection;
             case {'''','"'}
@@ -168,11 +229,21 @@ function result = parseDocument(txt)
                 value = resolveScalar(parsePlain(parentIndent,false));
         end
         endOfLine
-    end %parseInline
+    end % parseInline
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function value = parseFlowCollection
         % Parse a [sequence] or a {mapping}
+        %
+        % function value = parseFlowCollection
+        %
+        % Purpose
+        % These can span multiple lines and can be nested within each other.
+        %
+        % Outputs
+        % value - 1xN cell array for a sequence or a structure for a mapping
+
         isMapping = txt(pos)=='{';
         if isMapping
             closer = '}';
@@ -194,6 +265,7 @@ function result = parseDocument(txt)
                 return
             end
 
+            % Read the next item: "key: value" for a mapping or just a value for a sequence
             if isMapping
                 if any(txt(pos)=='''"')
                     key = parseQuoted;
@@ -216,6 +288,7 @@ function result = parseDocument(txt)
                 value{end+1} = parseFlowNode;
             end
 
+            % Items are separated by commas
             skipBlank
             if charAt(pos)==','
                 pos = pos+1;
@@ -223,10 +296,18 @@ function result = parseDocument(txt)
                 parseError(['Expected "," or "',closer,'"'])
             end
         end %while
-    end %parseFlowCollection
+    end % parseFlowCollection
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function value = parseFlowNode
+        % Parse one value from within a [sequence] or a {mapping}
+        %
+        % function value = parseFlowNode
+        %
+        % Outputs
+        % value - the parsed value
+
         switch charAt(pos)
             case {'[','{'}
                 value = parseFlowCollection;
@@ -236,14 +317,26 @@ function result = parseDocument(txt)
                 checkStartOfPlain
                 value = resolveScalar(parsePlain(-1,true));
         end
-    end %parseFlowNode
+    end % parseFlowNode
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function str = parsePlain(parentIndent,inFlow)
         % Read an unquoted string, which may continue over several lines
+        %
+        % function str = parsePlain(parentIndent,inFlow)
+        %
+        % Inputs
+        % parentIndent - continuation lines must be indented further than this
+        % inFlow - true if we are inside [] or {}, where commas and brackets end the string
+        %
+        % Outputs
+        % str - the string. We do not convert it to a number, etc, here.
+
         str = '';
         separator = '';
         while true
+            % Move along this line until something ends the string
             first = pos;
             while pos<=nChars && txt(pos)~=newline
                 c = txt(pos);
@@ -287,12 +380,20 @@ function result = parseDocument(txt)
             end
             pos = next;
         end %while
-    end %parsePlain
+    end % parsePlain
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function str = parseQuoted
+        % Read a 'single quoted' or "double quoted" string
+        %
+        % function str = parseQuoted
+        %
+        % Outputs
+        % str - the string with quotes removed and escapes applied
+
         quote = txt(pos);
-        pos = pos+1;
+        pos = pos+1; %Step over the opening quote
         str = '';
         nKeep = 0; %Trailing white space is not trimmed from escaped characters
 
@@ -303,9 +404,11 @@ function result = parseDocument(txt)
             c = txt(pos);
 
             if c==quote && quote=='''' && charAt(pos+1)==''''
+                % Two single quotes in a row mean one literal quote
                 str(end+1) = c;
                 pos = pos+2;
             elseif c==quote
+                % This is the closing quote so we are done
                 pos = pos+1;
                 return
             elseif c=='\' && quote=='"'
@@ -331,11 +434,18 @@ function result = parseDocument(txt)
                 pos = pos+1;
             end
         end %while
-    end %parseQuoted
+    end % parseQuoted
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function out = readEscape
         % Read a backslash escape in a double quoted string
+        %
+        % function out = readEscape
+        %
+        % Outputs
+        % out - the character represented by the escape sequence
+
         c = charAt(pos+1);
         pos = pos+2;
 
@@ -370,19 +480,34 @@ function result = parseDocument(txt)
             otherwise
                 parseError('Unknown escape sequence')
         end
-    end %readEscape
+    end % readEscape
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function str = parseBlockString(parentIndent)
         % Parse a literal ("|") or folded (">") block string
+        %
+        % function str = parseBlockString(parentIndent)
+        %
+        % Purpose
+        % A literal block keeps its line breaks. A folded block joins lines with spaces.
+        %
+        % Inputs
+        % parentIndent - the lines of the block must be indented further than this
+        %
+        % Outputs
+        % str - the string
+
         isFolded = txt(pos)=='>';
         pos = pos+1;
 
+        % The header can set the indentation and what happens to trailing line breaks
         header = regexp(txt(pos:end),'^[-+1-9]*','match','once');
         pos = pos+length(header);
         endOfLine
         pos = pos+1;
 
+        % If no indentation is given we take it from the first line that has text
         indent = [];
         digit = header(isstrprop(header,'digit'));
         if ~isempty(digit)
@@ -452,12 +577,22 @@ function result = parseDocument(txt)
         elseif ~any(header=='-') && ~isempty(str)
             str = [str,newline];
         end
-    end %parseBlockString
+    end % parseBlockString
 
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function [key,keyLength] = matchKey
-        % If a "key:" starts at the current position, return the key and the number of
-        % characters up to and including the colon. Otherwise return empty.
+        % Is there a "key:" at the current position?
+        %
+        % function [key,keyLength] = matchKey
+        %
+        % Purpose
+        % Look ahead on this line for a key. We do not move pos.
+        %
+        % Outputs
+        % key - the key, or empty if there is none
+        % keyLength - number of characters up to and including the colon
+
         key = '';
         keyLength = 0;
 
@@ -467,6 +602,7 @@ function result = parseDocument(txt)
         end
         thisLine = txt(pos:last-1);
 
+        % Choose a regular expression based upon whether the key is quoted
         if any(thisLine(1)=='''"')
             expression = '^("(\\.|[^"\\])*"|''(''''|[^''])*'')[ \t]*:(?=[ \t]|$)';
         elseif any(thisLine(1)=='[]{}#&*!|>%@`')
@@ -485,50 +621,70 @@ function result = parseDocument(txt)
         if any(key(1)=='''"')
             key = key(2:end-1);
         end
-    end %matchKey
+    end % matchKey
 
 
-    % - - - - - - - -
-    % Small helper functions
+    %% SMALL HELPER FUNCTIONS FOLLOW
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function c = charAt(index)
-        % Reading past the end of the text returns a line break
+        % Return the character at a given position
+        %
+        % Reading past the end of the text returns a line break, which saves us from
+        % checking for the end of the file all over the place.
+
         if index>nChars
             c = newline;
         else
             c = txt(index);
         end
-    end
+    end % charAt
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function n = column
+        % Column of the current position (the first column is zero)
+
         n = pos - lineStart(pos);
-    end
+    end % column
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function tf = isDash
-        tf = charAt(pos)=='-' && isspace(charAt(pos+1));
-    end
+        % Is there a "- " (the start of a sequence item) at the current position?
 
+        tf = charAt(pos)=='-' && isspace(charAt(pos+1));
+    end % isDash
+
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function tf = isMarker(marker,index)
-        % Is there a document start or end marker at this position?
+        % Is there a document start ("---") or end ("...") marker at this position?
+
         if nargin<2
             index = pos;
         end
         tf = index<=nChars && index==lineStart(index) && ...
             strncmp(txt(index:end),marker,3) && isspace(charAt(index+3));
-    end
+    end % isMarker
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function tf = atEnd
-        tf = pos>nChars || isMarker('...') || isMarker('---');
-    end
+        % Have we reached the end of the document?
 
+        tf = pos>nChars || isMarker('...') || isMarker('---');
+    end % atEnd
+
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function skipSpaces
+        % Skip spaces and tabs but stay on this line
+
         while pos<=nChars && any(txt(pos)==[' ',char(9)])
             pos = pos+1;
         end
-    end
+    end % skipSpaces
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function skipBlank
         % Skip white space, line breaks, and comments
+
         while pos<=nChars
             if isspace(txt(pos))
                 pos = pos+1;
@@ -540,10 +696,12 @@ function result = parseDocument(txt)
                 return
             end
         end
-    end
+    end % skipBlank
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function endOfLine
-        % Only a comment may follow on the rest of this line
+        % Confirm that only a comment follows on the rest of this line
+
         skipSpaces
         if charAt(pos)=='#' && isspace(txt(pos-1))
             while pos<=nChars && txt(pos)~=newline
@@ -553,9 +711,12 @@ function result = parseDocument(txt)
         if charAt(pos)~=newline
             parseError('Unexpected characters')
         end
-    end
+    end % endOfLine
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function checkStartOfPlain
+        % Raise an error if an unquoted string can not start with this character
+
         c = charAt(pos);
         if any(c=='&*!')
             parseError('Anchors, aliases, and tags are not supported')
@@ -563,31 +724,43 @@ function result = parseDocument(txt)
         if any(c==',]}%@`|>')
             parseError(['Unexpected "',c,'"'])
         end
-    end
+    end % checkStartOfPlain
 
+    % - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     function parseError(msg)
+        % Throw an error that tells the user which line of the file is the problem
+
         lineNumber = sum(txt(1:min(pos-1,nChars))==newline)+1;
         error('BakingTray:yaml:parse','%s on line %d of YAML file',msg,lineNumber)
-    end
+    end % parseError
 
-end %parseDocument
+end % parseDocument
 
 
 
-% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-% Convert the parsed data to the form returned to the user
+%% Tidy the parsed data
 
 function name = fieldName(key)
+    % Convert a YAML key into a valid structure field name
+
     if isvarname(key)
         name = key;
     else
         name = matlab.lang.makeValidName(key);
     end
-end
+end % fieldName
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function value = tidyValue(value)
-    % Recursively convert empty collections to [] and matrix-like sequences to 2D cells
+    % Convert the parsed data into the form that is returned to the user
+    %
+    % function value = tidyValue(value)
+    %
+    % Purpose
+    % Works recursively. Empty collections become [] and matrix-like sequences become
+    % 2D cell arrays. This matches what the old reader returned.
+
     if iscell(value)
         if isempty(value)
             value = [];
@@ -607,12 +780,22 @@ function value = tidyValue(value)
             value.(f{ii}) = tidyValue(value.(f{ii}));
         end
     end
-end
+end % tidyValue
 
 
+% - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 function tf = isMatrix(value)
-    % True if value is a list of equal length lists, and each of these contains only
-    % numbers, only logicals, or only mappings
+    % Should this sequence be returned as a 2D cell array?
+    %
+    % function tf = isMatrix(value)
+    %
+    % Inputs
+    % value - cell array
+    %
+    % Outputs
+    % tf - true if value is a list of equal length lists, and each of these contains
+    %      only numbers, only logicals, or only mappings
+
     tf = false;
     if ~all(cellfun(@(x) iscell(x) && ~isempty(x), value)) || ...
             any(cellfun(@numel,value) ~= numel(value{1}))
@@ -629,4 +812,4 @@ function tf = isMatrix(value)
         end
     end
     tf = true;
-end
+end % isMatrix
