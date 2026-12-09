@@ -225,7 +225,7 @@ classdef chameleon < laser & loghandler
             faultInd = obj.readFaultState;
             % If there is no fault state we attempt to turn on the laser
             if length(faultInd)==1 && faultInd==0
-                success=obj.sendAndReceiveSerial('L=1');
+                success=obj.sendAndReceiveSerial('L=1',false); % no reply to set commands
             else
                 % Otherwise the laser is not turned on and the
                 % readFaultState method will automatically have printed
@@ -252,7 +252,7 @@ classdef chameleon < laser & loghandler
             obj.pausePolling
             c = onCleanup(@() obj.resumePolling);
 
-            success=obj.sendAndReceiveSerial('L=0');
+            success=obj.sendAndReceiveSerial('L=0',false); % no reply to set commands
             pause(0.25)
 
             obj.closeShutter; %Because it doesn't turn off the shutter automatically
@@ -346,11 +346,15 @@ classdef chameleon < laser & loghandler
             obj.pausePolling
             c = onCleanup(@() obj.resumePolling);
 
-            success=obj.sendAndReceiveSerial('SHUTTER=1');
-            pause(0.75) %Because it takes the laser about a second to register the change
+            % Set commands get no reply from the laser (echo/prompt are off), so do not
+            % wait for one. Update the cached state at once so the GUI responds
+            % immediately; polling is paused so a stale ?S can not revert it, and the
+            % first poll afterwards corrects it if the laser did not in fact move.
+            success=obj.sendAndReceiveSerial('SHUTTER=1',false);
             if success
                 obj.isLaserShutterOpen=true;
             end
+            pause(0.75) %Because it takes the laser about a second to register the change
 
             % Add this here just in case the turn off/turn on commands behaved weirdly and the Pockels cells is off
             obj.switchPockelsCell %Gate Pockels mains power
@@ -368,11 +372,12 @@ classdef chameleon < laser & loghandler
             obj.pausePolling
             c = onCleanup(@() obj.resumePolling);
 
-            success=obj.sendAndReceiveSerial('SHUTTER=0');
-            pause(0.75) %Because it takes the laser about a second to register the change
+            % See openShutter: fire-and-forget, update the cached state immediately.
+            success=obj.sendAndReceiveSerial('SHUTTER=0',false);
             if success
                 obj.isLaserShutterOpen=false;
             end
+            pause(0.75) %Because it takes the laser about a second to register the change
         end % closeShutter
 
 
