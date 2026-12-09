@@ -155,20 +155,22 @@ classdef chameleon < laser & loghandler
             flush(obj.hC) % Just in case
             success = false;
             if ~isempty(obj.hC)
-                s1 = obj.sendAndReceiveSerial('ECHO=0');   % So we don't get back a copy of the command
-                s2 = obj.sendAndReceiveSerial('PROMPT=0'); % So we don't get the "CHAMELEON> " text after each command is sent
-                s3 = obj.setWatchDogTimer(0); % Ensure laser does not turn off if there inactivity on the serial port
+                % These are set commands. With echo and prompt off (and the watchdog
+                % handled the same way) the Chameleon sends no reply line, so waiting
+                % for one just costs ~10 s per command and logs a spurious error. Send
+                % them without waiting; any echo/prompt they provoke is flushed by
+                % pumpSerialQueue before the next command. Whether the laser is
+                % really there is then decided by a query, which does reply.
+                obj.sendAndReceiveSerial('ECHO=0',false);   % So we don't get back a copy of the command
+                pause(0.2) % Give the laser time to act on each command; also lets the serial callback run
+                obj.sendAndReceiveSerial('PROMPT=0',false); % So we don't get the "CHAMELEON> " text after each command is sent
+                pause(0.2)
+                obj.setWatchDogTimer(0); % Ensure laser does not turn off if there inactivity on the serial port
+                pause(0.2)
 
-                if s1==1 && s2==1 && s3==1
-                    success=true;
-                else
-                    % One of the setup commands went unanswered. Before condemning the
-                    % laser, retry a plain query: a single lost reply must not condemn a
-                    % laser which is in fact there. See laser.verifyCommsWithLaser.
-                    success = obj.verifyCommsWithLaser(obj.CMD_QUERY_SHUTTER);
-                    if ~success
-                        fprintf('Failed to communicate with Chameleon laser\n')
-                    end
+                success = obj.verifyCommsWithLaser(obj.CMD_QUERY_SHUTTER);
+                if ~success
+                    fprintf('Failed to communicate with Chameleon laser\n')
                 end
 
                 if success
@@ -576,16 +578,20 @@ classdef chameleon < laser & loghandler
             % otherwise the watchdog is enabled (HB=1) and the time-out is set (HBR),
             % clamped to the laser's 1..100 second range.
             %
+            % These are set commands, which the laser does not answer once echo and
+            % prompt are off, so they are sent without waiting for a reply. success
+            % therefore means only that the commands were written to the port.
+            %
             % Note: for detailed documentation see laser.setWatchDogTimer
 
             obj.pausePolling
             c = onCleanup(@() obj.resumePolling);
 
             if value <= 0
-                [success,~] = obj.sendAndReceiveSerial('HB=0');
+                success = obj.sendAndReceiveSerial('HB=0',false);
                 return
             else
-                [success,~] = obj.sendAndReceiveSerial('HB=1');
+                success = obj.sendAndReceiveSerial('HB=1',false);
                 if ~success
                     return
                 end
@@ -595,7 +601,7 @@ classdef chameleon < laser & loghandler
                     value=1;
                 end
                 value = num2str(round(value));
-                [success,~] = obj.sendAndReceiveSerial(['HBR=',value]);
+                success = obj.sendAndReceiveSerial(['HBR=',value],false);
             end
         end % setWatchDogTimer
 
