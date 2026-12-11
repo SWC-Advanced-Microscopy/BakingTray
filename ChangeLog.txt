@@ -10,6 +10,22 @@ For more information on major releases merged into master from pre-release.
 
 
 
+Release 2026.12
+9th December 2026
+BUGFIX: The Chameleon laser shutter and on/off commands no longer stall while waiting for
+        a reply that never comes. They no longer report failure and the GUI shutter
+        indicator now updates immediately.
+BUGFIX: Connecting to a Chameleon laser is much faster and no longer logs spurious errors.
+
+7th December 2026
+DEVELOPER: ReadYaml and WriteYaml are now pure MATLAB and SnakeYAML has been removed.
+Anchors, aliases, tags, "import", and "parent" inheritance are no longer supported.
+Unquoted dates are now returned as strings.
+BUGFIX: Due to above, BakingTray no longer fails to start if other Java
+        objects (e.g. from the Zaber library) were created before the YAML library was
+        loaded.
+
+
 Release 2026.10
 18th October 2026
 - Removed dead code and clarify which toolboxes are needed.
